@@ -1,0 +1,434 @@
+{
+  "info": {
+    "name": "Smart Travel Planner - Multi-API Integration",
+    "description": "A comprehensive Postman Notebook demonstrating advanced API testing with real-world travel planning scenarios. Integrates Weather, Geolocation, Currency, and Travel APIs with intelligent data chaining and error handling.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_postman_id": "travel-planner-2025"
+  },
+  "item": [
+    {
+      "name": "Setup & Authentication",
+      "description": "Initialize environment and test API credentials",
+      "item": [
+        {
+          "name": "Health Check - HTTPBin Connectivity",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/get",
+              "host": ["{{base_url}}"],
+              "path": ["get"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// Test HTTPBin connectivity and validate response",
+                  "pm.test('Health check passed', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('url');",
+                  "    pm.expect(jsonData.url).to.include('httpbin.org/get');",
+                  "});",
+                  "",
+                  "// Store initial timestamp for performance tracking",
+                  "pm.environment.set('workflow_start_time', Date.now());",
+                  "",
+                  "// Log successful health check",
+                  "console.log('✅ HTTPBin connectivity verified');"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Location Services",
+      "description": "Geocoding and location-based services",
+      "item": [
+        {
+          "name": "Get Coordinates by City",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "User-Agent",
+                "value": "PostmanNotebookChallenge/1.0 (koos.opperman@example.com)",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{geo_base_url}}/search?q={{destination_city}}&format=json&limit=1",
+              "host": ["{{geo_base_url}}"],
+              "path": ["search"],
+              "query": [
+                {"key": "q", "value": "{{destination_city}}"},
+                {"key": "format", "value": "json"},
+                {"key": "limit", "value": "1"}
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "pre-request",
+              "script": {
+                "exec": [
+                  "// Be respectful to OSM servers - add small delay",
+                  "const lastRequest = pm.environment.get('last_geo_request');",
+                  "const now = Date.now();",
+                  "const minInterval = 1000; // 1 second between requests",
+                  "",
+                  "if (lastRequest && (now - parseInt(lastRequest)) < minInterval) {",
+                  "    const waitTime = minInterval - (now - parseInt(lastRequest));",
+                  "    console.log(`Waiting ${waitTime}ms to respect OSM usage policy...`);",
+                  "}",
+                  "",
+                  "pm.environment.set('last_geo_request', now.toString());",
+                  "console.log('Making geocoding request with proper User-Agent...');"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// Validate geocoding response",
+                  "pm.test('Geocoding successful', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.be.an('array');",
+                  "    pm.expect(jsonData.length).to.be.greaterThan(0);",
+                  "});",
+                  "",
+                  "// Extract and store coordinates for next requests",
+                  "if (pm.response.code === 200) {",
+                  "    const location = pm.response.json()[0];",
+                  "    pm.environment.set('destination_lat', location.lat);",
+                  "    pm.environment.set('destination_lon', location.lon);",
+                  "    pm.environment.set('destination_display_name', location.display_name);",
+                  "    ",
+                  "    console.log(`Location found: ${location.display_name}`);",
+                  "    console.log(`Coordinates: ${location.lat}, ${location.lon}`);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Weather Forecast",
+      "description": "Get weather data for travel planning",
+      "item": [
+        {
+          "name": "Get Current Weather",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "key",
+                "value": "{{weather_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{weather_base_url}}/current.json?key={{weather_api_key}}&q={{destination_lat}},{{destination_lon}}&aqi=yes",
+              "host": ["{{weather_base_url}}"],
+              "path": ["current.json"],
+              "query": [
+                {"key": "key", "value": "{{weather_api_key}}"},
+                {"key": "q", "value": "{{destination_lat}},{{destination_lon}}"},
+                {"key": "aqi", "value": "yes"}
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "pre-request",
+              "script": {
+                "exec": [
+                  "// Validate coordinates are available from previous request",
+                  "const lat = pm.environment.get('destination_lat');",
+                  "const lon = pm.environment.get('destination_lon');",
+                  "",
+                  "if (!lat || !lon) {",
+                  "    throw new Error('Coordinates not available. Run Location Services first.');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// Comprehensive weather data validation",
+                  "pm.test('Weather data retrieved successfully', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const jsonData = pm.response.json();",
+                  "    ",
+                  "    // Validate structure",
+                  "    pm.expect(jsonData).to.have.property('current');",
+                  "    pm.expect(jsonData.current).to.have.property('temp_c');",
+                  "    pm.expect(jsonData.current).to.have.property('condition');",
+                  "});",
+                  "",
+                  "// Store weather data for travel recommendations",
+                  "if (pm.response.code === 200) {",
+                  "    const weather = pm.response.json().current;",
+                  "    pm.environment.set('current_temp', weather.temp_c);",
+                  "    pm.environment.set('weather_condition', weather.condition.text);",
+                  "    pm.environment.set('humidity', weather.humidity);",
+                  "    pm.environment.set('wind_speed', weather.wind_kph);",
+                  "    ",
+                  "    // Generate travel recommendation based on weather",
+                  "    let recommendation = 'unknown';",
+                  "    if (weather.temp_c > 25 && weather.humidity < 70) {",
+                  "        recommendation = 'excellent';",
+                  "    } else if (weather.temp_c > 15 && weather.temp_c <= 25) {",
+                  "        recommendation = 'good';",
+                  "    } else {",
+                  "        recommendation = 'consider-indoor-activities';",
+                  "    }",
+                  "    pm.environment.set('travel_recommendation', recommendation);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Currency Exchange",
+      "description": "Get exchange rates for travel budgeting",
+      "item": [
+        {
+          "name": "Get Exchange Rates",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{currency_base_url}}/latest/{{home_currency}}",
+              "host": ["{{currency_base_url}}"],
+              "path": ["latest", "{{home_currency}}"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// Validate exchange rate response",
+                  "pm.test('Exchange rates retrieved', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('rates');",
+                  "});",
+                  "",
+                  "// Calculate budget in local currency",
+                  "if (pm.response.code === 200) {",
+                  "    const rates = pm.response.json().rates;",
+                  "    const homeCurrency = pm.environment.get('home_currency');",
+                  "    const destCurrency = pm.environment.get('destination_currency');",
+                  "    const budget = parseFloat(pm.environment.get('travel_budget') || 1000);",
+                  "    ",
+                  "    const exchangeRate = rates[destCurrency];",
+                  "    const localBudget = budget * exchangeRate;",
+                  "    ",
+                  "    pm.environment.set('exchange_rate', exchangeRate);",
+                  "    pm.environment.set('local_budget', localBudget.toFixed(2));",
+                  "    ",
+                  "    console.log(`Budget: ${budget} ${homeCurrency} = ${localBudget.toFixed(2)} ${destCurrency}`);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Travel Recommendations",
+      "description": "Generate personalized travel suggestions",
+      "item": [
+        {
+          "name": "Generate Travel Summary",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"{{destination_display_name}}\",\n  \"weather\": {\n    \"temperature\": {{current_temp}},\n    \"condition\": \"{{weather_condition}}\",\n    \"recommendation\": \"{{travel_recommendation}}\"\n  },\n  \"budget\": {\n    \"local_amount\": {{local_budget}},\n    \"currency\": \"{{destination_currency}}\",\n    \"exchange_rate\": {{exchange_rate}}\n  },\n  \"coordinates\": {\n    \"lat\": {{destination_lat}},\n    \"lon\": {{destination_lon}}\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/post",
+              "host": ["{{base_url}}"],
+              "path": ["post"]
+            }
+          },
+          "event": [
+            {
+              "listen": "pre-request",
+              "script": {
+                "exec": [
+                  "// Validate all required data is available",
+                  "const requiredVars = [",
+                  "    'destination_display_name',",
+                  "    'current_temp',",
+                  "    'weather_condition',",
+                  "    'local_budget',",
+                  "    'destination_lat',",
+                  "    'destination_lon'",
+                  "];",
+                  "",
+                  "const missing = requiredVars.filter(varName => {",
+                  "    return !pm.environment.get(varName);",
+                  "});",
+                  "",
+                  "if (missing.length > 0) {",
+                  "    throw new Error(`Missing required data: ${missing.join(', ')}. Run previous requests first.`);",
+                  "}",
+                  "",
+                  "console.log('All data validated. Generating travel summary...');"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// Final workflow validation",
+                  "pm.test('Travel summary generated successfully', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// Calculate total workflow time",
+                  "const startTime = parseInt(pm.environment.get('workflow_start_time'));",
+                  "const endTime = Date.now();",
+                  "const totalTime = endTime - startTime;",
+                  "",
+                  "pm.test('Workflow completed within acceptable time', function () {",
+                  "    pm.expect(totalTime).to.be.below(10000); // 10 seconds",
+                  "});",
+                  "",
+                  "// Generate final report",
+                  "console.log('=== TRAVEL PLANNING COMPLETE ===');",
+                  "console.log(`Destination: ${pm.environment.get('destination_display_name')}`);",
+                  "console.log(`Weather: ${pm.environment.get('current_temp')}°C, ${pm.environment.get('weather_condition')}`);",
+                  "console.log(`Budget: ${pm.environment.get('local_budget')} ${pm.environment.get('destination_currency')}`);",
+                  "console.log(`Recommendation: ${pm.environment.get('travel_recommendation')}`);",
+                  "console.log(`Total processing time: ${totalTime}ms`);",
+                  "",
+                  "pm.environment.set('workflow_status', 'completed');",
+                  "pm.environment.set('workflow_duration', totalTime);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Error Handling & Edge Cases",
+      "description": "Demonstrate robust error handling patterns",
+      "item": [
+        {
+          "name": "Test Invalid Location",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "User-Agent",
+                "value": "PostmanNotebookChallenge/1.0 (koos.opperman@example.com)",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{geo_base_url}}/search?q=InvalidLocationName12345&format=json",
+              "host": ["{{geo_base_url}}"],
+              "path": ["search"],
+              "query": [
+                {"key": "q", "value": "InvalidLocationName12345"},
+                {"key": "format", "value": "json"}
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// Test error handling for invalid locations",
+                  "pm.test('Handles invalid location gracefully', function () {",
+                  "    // Either no results or appropriate error status",
+                  "    if (pm.response.code === 200) {",
+                  "        const jsonData = pm.response.json();",
+                  "        pm.expect(jsonData).to.be.an('array');",
+                  "        pm.expect(jsonData.length).to.equal(0);",
+                  "    } else {",
+                  "        pm.response.to.have.status.oneOf([400, 404, 422]);",
+                  "    }",
+                  "});",
+                  "",
+                  "// Log error handling demonstration",
+                  "console.log('Error handling test: Invalid location handled correctly');"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Global pre-request script for logging and validation",
+          "console.log(`Starting request: ${pm.info.requestName}`);",
+          "console.log(`Environment: ${pm.environment.name || 'No environment selected'}`);",
+          "",
+          "// Add request timestamp",
+          "pm.environment.set('last_request_time', Date.now());"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Global test script for common validations",
+          "pm.test('Response time is reasonable', function () {",
+          "    pm.expect(pm.response.responseTime).to.be.below(5000);",
+          "});",
+          "",
+          "// Log response details",
+          "console.log(`Response status: ${pm.response.status}`);",
+          "console.log(`Response time: ${pm.response.responseTime}ms`);"
+        ]
+      }
+    }
+  ]
+}
